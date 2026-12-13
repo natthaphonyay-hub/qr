@@ -11,7 +11,7 @@
 <!--
   IT21 ตัวสร้าง QR code (ปรับปรุง 2026-12-13)
   ไฟล์เดียวจบ ใช้ไม่ต้องต่อเน็ต · CSP ห้ามหน้าเชื่อมต่อออกทุกทาง (connect-src ไม่เปิด) ข้อความที่พิมพ์จึงไม่ออกจากเครื่อง · สร้าง QR แบบเก็บข้อความไว้ในรูปตรงๆ (static) ไม่ผ่านเว็บใคร จึงใช้ได้ตลอดไป
-  สคริปต์ส่วน qr-lib และ qr-core ใช้ร่วมกับ สร้าง-QR-หลายใบ.mjs ห้ามใส่โค้ดหน้าเว็บ (DOM) ลงสองส่วนนี้
+  สคริปต์ส่วน qr-lib และ qr-core ใช้ร่วมกับตัวสร้างแบบสั่งงาน (ไฟล์ .mjs ข้างกัน) ห้ามใส่โค้ดหน้าเว็บ (DOM) ลงสองส่วนนี้
   ก่อนขึ้นเว็บพนาพรรณ: เว็บตั้ง CSP script-src 'self' ต้องแยกสคริปต์ออกเป็นไฟล์ .js ก่อน
 -->
 <style>
@@ -51,6 +51,8 @@ textarea:focus { outline: 3px solid var(--green); outline-offset: 1px; border-co
 
 .msgs { margin-top: 12px; display: grid; gap: 8px; }
 .msgs:empty { display: none; }
+#inapp { margin-top: 12px; }
+#inapp[hidden] { display: none; }
 .msg { margin: 0; padding: 10px 12px; border-radius: 10px; font-size: 15px; line-height: 1.55; }
 .msg b { overflow-wrap: anywhere; }
 .msg.ok { background: var(--green-soft); color: var(--green-dark); }
@@ -135,6 +137,7 @@ footer p { margin: 0 0 4px; }
       <p class="empty" id="empty">พิมพ์หรือวางลิงก์ด้านบน<br>QR จะขึ้นตรงนี้</p>
     </div>
     <div class="msgs" id="msgs" role="status" aria-live="polite"></div>
+    <p class="msg warn" id="inapp" hidden>เปิดหน้านี้ในแอป LINE หรือ Facebook อาจดาวน์โหลดไม่ได้ กดเมนู ⋯ แล้วเลือกเปิดใน Safari หรือ Chrome</p>
     <div class="btns">
       <button type="button" class="btn btn-primary" id="dl-png" disabled>ดาวน์โหลด PNG<small>ใส่ Word ไลน์</small></button>
       <button type="button" class="btn btn-ghost" id="dl-svg" disabled>ดาวน์โหลด SVG<small>พิมพ์ป้ายใหญ่</small></button>
@@ -177,7 +180,7 @@ footer p { margin: 0 0 4px; }
       <fieldset>
         <legend>โลโก้ตรงกลาง (ไม่ใส่ก็ได้)</legend>
         <div class="row">
-          <label class="logo-pick"><input type="file" id="logo" accept="image/*">เลือกรูปโลโก้</label>
+          <label class="logo-pick"><input type="file" id="logo" accept="image/png,image/jpeg,image/webp,image/gif">เลือกรูปโลโก้</label>
           <span class="logo-now" id="logo-now"><img id="logo-thumb" alt=""><span id="logo-name"></span><button type="button" class="linkbtn" id="logo-del">เอาโลโก้ออก</button></span>
         </div>
         <div class="logo-size" id="logo-size">
@@ -222,7 +225,7 @@ var qrcode=function(){function i(t,r){function a(t,r){g=function(t){for(var r=ne
 </script>
 
 <script id="qr-core">
-/* แกนสร้าง QR ใช้ร่วมกันระหว่างหน้าเว็บกับ สร้าง-QR-หลายใบ.mjs · ห้ามแตะหน้าเว็บ (DOM) ในส่วนนี้ */
+/* แกนสร้าง QR ใช้ร่วมกันระหว่างหน้าเว็บกับตัวสร้างแบบสั่งงาน · ห้ามแตะหน้าเว็บ (DOM) ในส่วนนี้ */
 var QRCore = (function () {
   qrcode.stringToBytes = qrcode.stringToBytesFuncs['UTF-8'];
   var QUIET = 4; // ขอบว่างรอบ QR 4 ช่อง ตามมาตรฐาน QR
@@ -232,10 +235,15 @@ var QRCore = (function () {
   function byteLength(text) { return new TextEncoder().encode(text).length; }
 
   // คืนตารางจุด true = จุดดำ · ยาวเกินจะโยน Error ข้อความ 'ยาวเกิน'
-  function matrix(text, level) {
+  // minVer = รุ่นเล็กสุดที่ยอม (มีโลโก้ใช้ LOGO_MIN_VER เพราะรุ่น 1 ถึง 3 ช่องเก็บข้อมูลน้อย โลโก้บังแล้วกล้องบางรุ่นสแกนไม่ติด)
+  var LOGO_MIN_VER = 4;
+  function matrix(text, level, minVer) {
     var qr = qrcode(0, level);
     qr.addData(text);
     try { qr.make(); } catch (e) { throw new Error('ยาวเกิน'); }
+    if (minVer && qr.getModuleCount() < 17 + 4 * minVer) {
+      qr = qrcode(minVer, level); qr.addData(text); qr.make();
+    }
     var n = qr.getModuleCount(), m = [];
     for (var r = 0; r < n; r++) { var row = []; for (var c = 0; c < n; c++) row.push(qr.isDark(r, c)); m.push(row); }
     return m;
@@ -244,7 +252,7 @@ var QRCore = (function () {
   // กรอบโลโก้ วางตรงกลาง ขอบตรงช่องตาราง (หน่วย = ช่อง รวมขอบว่างแล้ว)
   function logoBox(n, ratio) {
     var k = Math.round(n * ratio);
-    if ((n - k) % 2) k += 1;
+    if ((n - k) % 2) k -= 1; // ปัดลงให้กึ่งกลางตรงช่อง โลโก้จึงไม่ใหญ่เกินที่ตั้ง
     var x = QUIET + (n - k) / 2, pad = Math.max(0.5, k * 0.08);
     return { x: x, s: k, ix: x + pad, is: k - pad * 2, r: Math.min(1, k * 0.12) };
   }
@@ -257,13 +265,13 @@ var QRCore = (function () {
   function svg(m, o) {
     var n = m.length, s = n + QUIET * 2, d = '';
     for (var r = 0; r < n; r++) for (var c = 0; c < n; c++) if (m[r][c]) d += 'M' + (c + QUIET) + ' ' + (r + QUIET) + 'h1v1h-1z';
-    var out = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + s + ' ' + s + '" width="' + s * 10 + '" height="' + s * 10 + '">' +
+    var out = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ' + s + ' ' + s + '" width="' + s * 10 + '" height="' + s * 10 + '">' +
       '<rect width="' + s + '" height="' + s + '" fill="' + o.bg + '"/>' +
       '<path fill="' + o.fg + '" shape-rendering="crispEdges" d="' + d + '"/>';
     if (o.logo) {
       var b = logoBox(n, o.logoRatio), f = fit(b, o.logo.w, o.logo.h);
       out += '<rect x="' + b.x + '" y="' + b.x + '" width="' + b.s + '" height="' + b.s + '" rx="' + b.r + '" fill="' + o.bg + '"/>' +
-        '<image href="' + o.logo.href + '" x="' + f.x + '" y="' + f.y + '" width="' + f.w + '" height="' + f.h + '"/>';
+        '<image xlink:href="' + o.logo.href + '" x="' + f.x + '" y="' + f.y + '" width="' + f.w + '" height="' + f.h + '"/>';
     }
     return out + '</svg>';
   }
@@ -299,7 +307,7 @@ var QRCore = (function () {
     return 'QR-' + (s || 'ข้อความ') + '-' + date;
   }
 
-  return { QUIET: QUIET, CAP: CAP, NAME: NAME, byteLength: byteLength, matrix: matrix, svg: svg, draw: draw, fileName: fileName };
+  return { QUIET: QUIET, CAP: CAP, LOGO_MIN_VER: LOGO_MIN_VER, NAME: NAME, byteLength: byteLength, matrix: matrix, svg: svg, draw: draw, fileName: fileName };
 })();
 </script>
 
@@ -341,6 +349,7 @@ var QRCore = (function () {
   function esc(s) { return s.replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 
   function render() {
+    clearTimeout(timer); timer = null;
     var t = text.value.trim(), lv = level();
     msgs.innerHTML = '';
     $('clear').hidden = text.value === '';
@@ -360,7 +369,7 @@ var QRCore = (function () {
     $('usage').textContent = 'ใช้ความจุไป ' + (used > cap ? 'เกิน 100' : pct) + '% (ระดับ' + QRCore.NAME[lv] + ')';
 
     var m;
-    try { m = QRCore.matrix(t, lv); } catch (e) {
+    try { m = QRCore.matrix(t, lv, state.logo ? QRCore.LOGO_MIN_VER : 0); } catch (e) {
       box.classList.remove('has');
       $('empty').textContent = 'ข้อความยาวเกินไป ทำ QR ไม่ได้';
       btnPng.disabled = btnSvg.disabled = true;
@@ -379,7 +388,8 @@ var QRCore = (function () {
     btnPng.disabled = btnSvg.disabled = false;
 
     // คำเตือน
-    if (!/^[a-z][a-z0-9+.\-]*:/i.test(t) && /^(www\.)?[a-z0-9\-]+(\.[a-z0-9\-]+)+(:\d+)?([\/?#]\S*)?$/i.test(t)) {
+    var host = (t.match(/^([^\/?#:\s]+)/) || [])[1] || '', tld = host.split('.').pop().toLowerCase();
+    if (!/^[a-z][a-z0-9+.\-]*:/i.test(t) && /^(www\.)?[a-z0-9\-]+(\.[a-z0-9\-]+)*\.[a-z]{2,}(:\d+)?([\/?#]\S*)?$/i.test(t) && !FILE_EXT.test(tld)) {
       say('warn', 'ลิงก์นี้ไม่มี https:// ข้างหน้า มือถือบางรุ่นจะเห็นเป็นข้อความธรรมดา ไม่เปิดเว็บให้', {
         label: 'เติม https:// ให้', run: function () { text.value = 'https://' + t; keep(); render(); text.focus(); }
       });
@@ -396,21 +406,32 @@ var QRCore = (function () {
   }
 
   function later() { clearTimeout(timer); timer = setTimeout(render, 120); }
+  function flush() { if (timer) render(); } // กดดาวน์โหลดก่อนครบ 120 ms ให้วาดจากข้อความล่าสุดก่อน
+  // นามสกุลไฟล์ที่ไม่ใช่โดเมน (report.pdf index.html) ไม่เตือนเรื่อง https://
+  var FILE_EXT = /^(pdf|html?|docx?|xlsx?|pptx?|txt|csv|jpe?g|png|gif|webp|svg|zip|rar|mp[34]|mov|md|js|css|json|xml|exe|dmg|apk)$/;
   // จำข้อความไว้เฉพาะแท็บนี้ รีเฟรชแล้วไม่หาย ปิดแท็บแล้วลบเอง
   function keep() { try { sessionStorage.setItem('qr-text', text.value); } catch (e) { /* เบราว์เซอร์ไม่ให้เก็บ */ } }
   try { text.value = sessionStorage.getItem('qr-text') || ''; } catch (e) { /* เบราว์เซอร์ไม่ให้เก็บ */ }
   function resetColor() { $('fg').value = '#000000'; $('bg').value = '#ffffff'; render(); }
 
   function save(blob, name) {
+    var old = msgs.querySelector('[data-saved]');
+    if (old) old.remove();
+    // เอาข้อความ พร้อมดาวน์โหลด ออก เพราะแทนด้วยผลบันทึก · คำเตือนเรื่องสีหรือลิงก์ยังอยู่ ไม่ลบทิ้ง
+    var ready = msgs.querySelector('.msg.ok:not([data-saved])');
+    if (ready && ready.textContent === 'พร้อมดาวน์โหลด') ready.remove();
+    if (!blob) { say('err', 'สร้างไฟล์ไม่สำเร็จ ลองเลือกขนาดภาพเล็กลงใน ตั้งค่าเพิ่ม'); msgs.lastChild.setAttribute('data-saved', '1'); return; }
     var a = document.createElement('a');
     a.href = URL.createObjectURL(blob); a.download = name;
     document.body.appendChild(a); a.click();
-    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
-    msgs.innerHTML = '';
+    // iOS ถามยืนยันก่อนโหลด เก็บลิงก์ไว้ 1 นาที ไม่งั้นกดช้าแล้วโหลดไม่ได้
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 60000);
     say('ok', 'บันทึกไฟล์ <b>' + esc(name) + '</b> แล้ว ดูได้ในโฟลเดอร์ดาวน์โหลด');
+    msgs.lastChild.setAttribute('data-saved', '1');
   }
 
   btnPng.addEventListener('click', function () {
+    flush();
     if (!state.m) return;
     var s = state.m.length + QRCore.QUIET * 2, px = Math.max(1, Math.floor(+$('size').value / s));
     var c = document.createElement('canvas');
@@ -420,6 +441,7 @@ var QRCore = (function () {
     c.toBlob(function (b) { save(b, name); }, 'image/png');
   });
   btnSvg.addEventListener('click', function () {
+    flush();
     if (!state.m) return;
     var name = QRCore.fileName(text.value, today()) + '.svg';
     save(new Blob([QRCore.svg(state.m, opts())], { type: 'image/svg+xml' }), name);
@@ -440,6 +462,9 @@ var QRCore = (function () {
   $('logo').addEventListener('change', function () {
     var f = this.files && this.files[0], input = this;
     if (!f) return;
+    if (!/^image\/(png|jpeg|webp|gif)$/.test(f.type)) {
+      input.value = ''; render(); say('err', 'ใช้โลโก้ไฟล์ PNG หรือ JPG (ไฟล์ SVG ยังใส่เป็นโลโก้ไม่ได้)'); return;
+    }
     var url = URL.createObjectURL(f), img = new Image();
     img.onload = function () {
       var w = img.naturalWidth || 512, h = img.naturalHeight || 512, k = Math.min(1, 512 / Math.max(w, h));
@@ -464,6 +489,7 @@ var QRCore = (function () {
   ['fg', 'bg'].forEach(function (id) { $(id).addEventListener('input', later); });
   document.querySelectorAll('input[name=lv]').forEach(function (r) { r.addEventListener('change', render); });
   text.addEventListener('input', function () { keep(); later(); });
+  if (/\bLine\/|FBAN|FBAV|Instagram|MicroMessenger/i.test(navigator.userAgent)) $('inapp').hidden = false;
   window.addEventListener('resize', later);
   render();
 })();
